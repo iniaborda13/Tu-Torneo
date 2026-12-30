@@ -6,9 +6,10 @@ import { SportArt } from './SportArt';
 interface EventCardProps {
   event: SportEvent;
   onSelect: (event: SportEvent) => void;
+  featured?: boolean;
 }
 
-export function EventCard({ event, onSelect }: EventCardProps) {
+export function EventCard({ event, onSelect, featured = false }: EventCardProps) {
   const sportLabel = getSportDisplayName(event.sport, event.customSport);
   const statusInfo = getEventStatusLabel(event);
   const fillPct = Math.min(100, Math.round((event.registeredCount / Math.max(1, event.maxTeams)) * 100));
@@ -21,8 +22,16 @@ export function EventCard({ event, onSelect }: EventCardProps) {
         : 'text-slate-500';
 
   return (
-    <article className="group bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col transition-colors duration-150 hover:border-slate-300">
-      <div className="aspect-[4/3] w-full overflow-hidden bg-slate-100">
+    <article
+      className={`group bg-white border border-slate-200 rounded-xl overflow-hidden transition-colors duration-150 hover:border-slate-300 ${
+        featured ? 'grid grid-cols-1 md:grid-cols-12 items-stretch' : 'flex flex-col'
+      }`}
+    >
+      <div
+        className={`w-full overflow-hidden bg-slate-100 ${
+          featured ? 'md:col-span-5 aspect-[4/3] md:aspect-auto md:min-h-[240px]' : 'aspect-[4/3]'
+        }`}
+      >
         <div className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]">
           <SportArt
             sport={event.sport}
@@ -33,7 +42,7 @@ export function EventCard({ event, onSelect }: EventCardProps) {
         </div>
       </div>
 
-      <div className="p-5 flex-1 flex flex-col">
+      <div className={`flex-1 flex flex-col ${featured ? 'md:col-span-7 p-6 sm:p-7' : 'p-5'}`}>
         {/* Quiet unboxed metadata line */}
         <p className="text-xs font-medium text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
           <span className="text-slate-800">{sportLabel}</span>

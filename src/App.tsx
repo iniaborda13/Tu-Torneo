@@ -39,6 +39,7 @@ import { EventCard } from './components/EventCard';
 import { CreateEventModal } from './components/CreateEventModal';
 import { EventDetailView } from './components/EventDetailView';
 import { MyRegistrationsView } from './components/MyRegistrationsView';
+import { AdBanner, StickyAdBar } from './components/AdBanner';
 
 const ALL_TABS: { id: SportFilter; label: string }[] = [
   { id: 'todos', label: 'Todos' },
@@ -73,6 +74,7 @@ export default function App() {
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
   const [eventToDelete, setEventToDelete] = useState<SportEvent | null>(null);
+  const [stickyAdVisible, setStickyAdVisible] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -772,25 +774,42 @@ export default function App() {
                   </div>
                 </div>
               ) : (
-                <div
-                  data-testid="events-grid"
-                  className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-                >
-                  {rankedResults.map(({ event }) => (
-                    <EventCard
-                      key={event.id}
-                      event={event}
-                      onSelect={(ev) => handleOpenEvent(ev.id)}
-                    />
-                  ))}
+                <div data-testid="events-grid" className="space-y-6">
+                  {/* First event featured full-width with inline ad banner directly beneath */}
+                  <EventCard
+                    event={rankedResults[0].event}
+                    featured
+                    onSelect={(ev) => handleOpenEvent(ev.id)}
+                  />
+
+                  <AdBanner variant="inline" />
+
+                  {rankedResults.length > 1 && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                      {rankedResults.slice(1).map(({ event }) => (
+                        <EventCard
+                          key={event.id}
+                          event={event}
+                          onSelect={(ev) => handleOpenEvent(ev.id)}
+                        />
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </section>
           </>
         )}
+
+        {/* End-of-page ad banner visible on every view */}
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-4 pb-8">
+          <AdBanner variant="footer" />
+        </div>
       </main>
 
-      <footer className="bg-white border-t border-slate-200 mt-12">
+      <footer
+        className={`bg-white border-t border-slate-200 ${stickyAdVisible ? 'pb-16' : ''}`}
+      >
         <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-sm text-slate-500">
           <div className="flex items-center gap-3">
             <span className="font-display text-lg font-bold text-slate-900">Tu Torneo</span>
@@ -865,12 +884,17 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 flex items-center gap-2 bg-slate-900 text-white text-sm font-medium px-4 py-3 rounded-lg shadow-lg"
+          className={`fixed right-5 z-50 flex items-center gap-2 bg-slate-900 text-white text-sm font-medium px-4 py-3 rounded-lg shadow-lg transition-all ${
+            stickyAdVisible ? 'bottom-20' : 'bottom-5'
+          }`}
         >
           <Check className="w-4 h-4 text-teal-400 shrink-0" aria-hidden="true" />
           <span>{toast}</span>
         </div>
       )}
+
+      {/* Fixed slim bottom ad bar */}
+      {stickyAdVisible && <StickyAdBar onDismiss={() => setStickyAdVisible(false)} />}
     </div>
   );
 }

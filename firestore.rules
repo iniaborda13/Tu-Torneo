@@ -1,0 +1,380 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared hardened primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSport(sport) {
+      return sport in ['basquet', 'basquet3x3', 'futbol', 'voley', 'hockey', 'pesca', 'newcom', 'kayak', 'tenis', 'natacion', 'otros'];
+    }
+
+    function isValidEventStatus(status) {
+      return status in ['open', 'closed', 'cancelled'];
+    }
+
+    function isValidTeamStatus(status) {
+      return status in ['confirmed', 'waitlist', 'pending', 'cancelled'];
+    }
+
+    function isValidDateString(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidCategoriesList(cats) {
+      return cats is list
+        && cats.size() <= 8
+        && (cats.size() == 0 || (cats[0] is string && cats[0].size() >= 1 && cats[0].size() <= 40));
+    }
+
+    function isValidPlayersList(players) {
+      return players is list
+        && players.size() <= 25
+        && (players.size() == 0 || (players[0] is string && players[0].size() >= 1 && players[0].size() <= 80));
+    }
+
+    function isValidCategoryFee(item) {
+      return item is map
+        && item.keys().hasAll(['name', 'price', 'billing'])
+        && item.keys().hasOnly(['name', 'price', 'billing'])
+        && item.name is string && item.name.size() >= 1 && item.name.size() <= 40
+        && item.price is string && item.price.size() <= 30
+        && item.billing in ['equipo', 'persona'];
+    }
+
+    function isValidCategoryFeesList(fees) {
+      return fees is list
+        && fees.size() <= 8
+        && (fees.size() == 0 || isValidCategoryFee(fees[0]));
+    }
+
+    function isValidCoverImage(url) {
+      return url is string
+        && url.size() <= 160000
+        && (
+          url == ''
+          || (url.size() <= 500 && url.matches('^https://.+'))
+          || (url.size() <= 200 && url.matches('^/src/assets/images/[a-zA-Z0-9_\\-]+\\.(jpg|jpeg|png|webp)$'))
+          || (url.size() >= 22 && url[0:11] == 'data:image/' && (
+            url[11:16] == 'jpeg;' || url[11:15] == 'png;' || url[11:16] == 'webp;'
+          ))
+        );
+    }
+
+    function isValidCoverFraming(framing) {
+      return framing is map
+        && framing.keys().hasAll(['x', 'y', 'zoom', 'fit'])
+        && framing.keys().hasOnly(['x', 'y', 'zoom', 'fit'])
+        && framing.x is number && framing.x >= 0 && framing.x <= 100
+        && framing.y is number && framing.y >= 0 && framing.y <= 100
+        && framing.zoom is number && framing.zoom >= 1 && framing.zoom <= 3
+        && framing.fit in ['cover', 'contain'];
+    }
+
+    // Validation blueprint: SportEvent (strictly aligned with firebase-blueprint.json)
+    function isValidSportEvent(data) {
+      return data.keys().hasAll([
+        'title', 'sport', 'customSport', 'description', 'location', 'date', 'time',
+        'categories', 'entryFee', 'maxTeams', 'registeredCount', 'status',
+        'organizerName', 'ownerId', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'title', 'sport', 'customSport', 'description', 'location', 'date', 'time',
+        'categories', 'entryFee', 'feeMode', 'categoryFees', 'maxTeams', 'registeredCount', 'status',
+        'organizerName', 'ownerId', 'coverImage', 'coverFraming', 'createdAt', 'updatedAt'
+      ])
+      && data.title is string && data.title.size() >= 3 && data.title.size() <= 100
+      && isValidSport(data.sport)
+      && data.customSport is string && data.customSport.size() <= 40
+      && data.description is string && data.description.size() <= 1200
+      && data.location is string && data.location.size() >= 2 && data.location.size() <= 120
+      && isValidDateString(data.date)
+      && data.time is string && data.time.size() <= 10
+      && isValidCategoriesList(data.categories)
+      && data.entryFee is string && data.entryFee.size() <= 60
+      && (!('feeMode' in data) || data.feeMode in ['equipo', 'persona'])
+      && (!('categoryFees' in data) || isValidCategoryFeesList(data.categoryFees))
+      && (!('coverImage' in data) || isValidCoverImage(data.coverImage))
+      && (!('coverFraming' in data) || isValidCoverFraming(data.coverFraming))
+      && data.maxTeams is int && data.maxTeams >= 2 && data.maxTeams <= 200
+      && data.registeredCount is int && data.registeredCount >= 0 && data.registeredCount <= 200
+      && isValidEventStatus(data.status)
+      && data.organizerName is string && data.organizerName.size() >= 2 && data.organizerName.size() <= 80
+      && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: TeamRegistration (no PII)
+    function isValidTeamRegistration(data) {
+      return data.keys().hasAll([
+        'eventId', 'teamName', 'category', 'captainName', 'city',
+        'players', 'playerCount', 'status', 'registeredByUid', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'eventId', 'teamName', 'category', 'captainName', 'city',
+        'players', 'playerCount', 'status', 'registeredByUid', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.eventId)
+      && data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 80
+      && data.category is string && data.category.size() >= 1 && data.category.size() <= 50
+      && data.captainName is string && data.captainName.size() >= 2 && data.captainName.size() <= 80
+      && data.city is string && data.city.size() <= 60
+      && isValidPlayersList(data.players)
+      && data.playerCount is int && data.playerCount >= 1 && data.playerCount <= 30
+      && isValidTeamStatus(data.status)
+      && data.registeredByUid is string && data.registeredByUid.size() >= 1 && data.registeredByUid.size() <= 128
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: TeamContact (strictly private PII)
+    function isValidTeamContact(data) {
+      return data.keys().hasAll([
+        'eventId', 'teamId', 'eventOwnerId', 'registeredByUid',
+        'phone', 'email', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'eventId', 'teamId', 'eventOwnerId', 'registeredByUid',
+        'phone', 'email', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.eventId)
+      && isValidId(data.teamId)
+      && data.eventOwnerId is string && data.eventOwnerId.size() >= 1 && data.eventOwnerId.size() <= 128
+      && data.registeredByUid is string && data.registeredByUid.size() >= 1 && data.registeredByUid.size() <= 128
+      && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30
+      && data.email is string && data.email.size() <= 120
+      && data.notes is string && data.notes.size() <= 400
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: UserRegistrationIndex
+    function isValidUserRegistrationIndex(data) {
+      return data.keys().hasAll([
+        'userId', 'eventId', 'eventTitle', 'sport', 'customSport',
+        'eventDate', 'teamName', 'category', 'status', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'eventId', 'eventTitle', 'sport', 'customSport',
+        'eventDate', 'teamName', 'category', 'status', 'createdAt'
+      ])
+      && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+      && isValidId(data.eventId)
+      && data.eventTitle is string && data.eventTitle.size() >= 1 && data.eventTitle.size() <= 100
+      && isValidSport(data.sport)
+      && data.customSport is string && data.customSport.size() <= 40
+      && isValidDateString(data.eventDate)
+      && data.teamName is string && data.teamName.size() >= 2 && data.teamName.size() <= 80
+      && data.category is string && data.category.size() >= 1 && data.category.size() <= 50
+      && isValidTeamStatus(data.status)
+      && data.createdAt is timestamp;
+    }
+
+    // 1. Publicly discoverable sporting events (no PII)
+    match /events/{eventId} {
+      allow get: if isValidId(eventId);
+      allow list: if resource.data.status in ['open', 'closed', 'cancelled'];
+
+      allow create: if isVerifiedUser()
+        && isValidId(eventId)
+        && isValidSportEvent(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().registeredCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(eventId)
+        && isValidSportEvent(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Organizer updates event details or status (unless already cancelled)
+          (
+            existing().ownerId == request.auth.uid
+            && existing().status != 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'sport', 'customSport', 'description', 'location', 'date', 'time',
+              'categories', 'entryFee', 'feeMode', 'categoryFees', 'maxTeams', 'status',
+              'organizerName', 'coverImage', 'coverFraming', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Verified user registers a team (atomic +1 counter)
+          (
+            existing().status == 'open'
+            && incoming().registeredCount == existing().registeredCount + 1
+            && incoming().registeredCount <= 200
+            && incoming().diff(existing()).affectedKeys().hasOnly(['registeredCount', 'updatedAt'])
+          )
+          ||
+          // Action 3: Registrant or organizer removes a team (atomic -1 counter)
+          (
+            existing().registeredCount > 0
+            && incoming().registeredCount == existing().registeredCount - 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['registeredCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(eventId)
+        && existing().ownerId == request.auth.uid;
+
+      // 2. Public team roster entries (strictly no PII)
+      match /teams/{teamId} {
+        allow get: if isValidId(eventId) && isValidId(teamId);
+        allow list: if resource.data.eventId == eventId;
+
+        allow create: if isVerifiedUser()
+          && isValidId(eventId)
+          && isValidId(teamId)
+          && isValidTeamRegistration(incoming())
+          && incoming().eventId == eventId
+          && incoming().registeredByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/events/$(eventId))
+          && get(/databases/$(database)/documents/events/$(eventId)).data.status == 'open'
+          && existsAfter(/databases/$(database)/documents/events/$(eventId)/teamContacts/$(teamId));
+
+        allow update: if isVerifiedUser()
+          && isValidId(eventId)
+          && isValidId(teamId)
+          && isValidTeamRegistration(incoming())
+          && incoming().eventId == existing().eventId
+          && incoming().registeredByUid == existing().registeredByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().status != 'cancelled'
+          && (
+            // Action 1: Team registrant edits roster info
+            (
+              existing().registeredByUid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'teamName', 'category', 'captainName', 'city', 'players', 'playerCount', 'updatedAt'
+              ])
+            )
+            ||
+            // Action 2: Event organizer updates team registration status
+            (
+              get(/databases/$(database)/documents/events/$(eventId)).data.ownerId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(eventId)
+          && isValidId(teamId)
+          && (
+            existing().registeredByUid == request.auth.uid
+            || get(/databases/$(database)/documents/events/$(eventId)).data.ownerId == request.auth.uid
+          );
+      }
+
+      // 3. Isolated private PII contact details
+      match /teamContacts/{teamId} {
+        allow get: if isSignedIn()
+          && isValidId(eventId)
+          && isValidId(teamId)
+          && (
+            existing().registeredByUid == request.auth.uid
+            || existing().eventOwnerId == request.auth.uid
+          );
+
+        allow list: if isSignedIn()
+          && (
+            resource.data.registeredByUid == request.auth.uid
+            || resource.data.eventOwnerId == request.auth.uid
+          );
+
+        allow create: if isVerifiedUser()
+          && isValidId(eventId)
+          && isValidId(teamId)
+          && isValidTeamContact(incoming())
+          && incoming().eventId == eventId
+          && incoming().teamId == teamId
+          && incoming().registeredByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/events/$(eventId))
+          && incoming().eventOwnerId == get(/databases/$(database)/documents/events/$(eventId)).data.ownerId
+          && existsAfter(/databases/$(database)/documents/events/$(eventId)/teams/$(teamId));
+
+        allow update: if isVerifiedUser()
+          && isValidId(eventId)
+          && isValidId(teamId)
+          && isValidTeamContact(incoming())
+          && incoming().eventId == existing().eventId
+          && incoming().teamId == existing().teamId
+          && incoming().eventOwnerId == existing().eventOwnerId
+          && incoming().registeredByUid == existing().registeredByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().registeredByUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'email', 'notes', 'updatedAt']);
+
+        allow delete: if isVerifiedUser()
+          && isValidId(eventId)
+          && isValidId(teamId)
+          && (
+            existing().registeredByUid == request.auth.uid
+            || existing().eventOwnerId == request.auth.uid
+          );
+      }
+    }
+
+    // 4. Private per-user registration index ("Mis inscripciones")
+    match /registrationsByUser/{uid}/items/{teamId} {
+      allow get: if isSignedIn() && isValidId(uid) && isValidId(teamId) && request.auth.uid == uid;
+      allow list: if isSignedIn() && request.auth.uid == uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidId(teamId)
+        && request.auth.uid == uid
+        && isValidUserRegistrationIndex(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidId(teamId)
+        && isValidUserRegistrationIndex(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && request.auth.uid == uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['teamName', 'category', 'status']);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidId(teamId)
+        && request.auth.uid == uid;
+    }
+  }
+}

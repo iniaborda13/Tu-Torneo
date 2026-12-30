@@ -1,0 +1,6 @@
+{
+  "name": "Tornea",
+  "description": "Plataforma abierta para crear eventos deportivos, buscar torneos por nombre aproximado e inscribir equipos de fútbol, vóley, hockey, pesca, newcom y otros deportes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

@@ -351,13 +351,13 @@ export async function fetchAuthorizedTeamContacts(
 export async function registerTeamAtomic(
   event: SportEvent,
   draft: RegisterTeamDraft,
-  user: User
+  user: User | null
 ): Promise<{ team: TeamRegistration; contact: TeamContact; newRegisteredCount: number }> {
   const cleaned = sanitizeTeamPayload(draft);
+  const registrantUid = user ? user.uid : 'guest';
   const teamRef = doc(collection(db, 'events', event.id, 'teams'));
   const contactRef = doc(db, 'events', event.id, 'teamContacts', teamRef.id);
   const eventRef = doc(db, 'events', event.id);
-  const userIndexRef = doc(db, 'registrationsByUser', user.uid, 'items', teamRef.id);
   const status: TeamStatus = event.registeredCount >= event.maxTeams ? 'waitlist' : 'confirmed';
   const path = `events/${event.id}/teams/${teamRef.id}`;
 
@@ -373,7 +373,7 @@ export async function registerTeamAtomic(
       players: cleaned.players,
       playerCount: cleaned.playerCount,
       status,
-      registeredByUid: user.uid,
+      registeredByUid: registrantUid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -382,7 +382,7 @@ export async function registerTeamAtomic(
       eventId: event.id,
       teamId: teamRef.id,
       eventOwnerId: event.ownerId,
-      registeredByUid: user.uid,
+      registeredByUid: registrantUid,
       phone: cleaned.phone,
       email: cleaned.email,
       notes: cleaned.notes,
@@ -390,18 +390,21 @@ export async function registerTeamAtomic(
       updatedAt: serverTimestamp(),
     });
 
-    batch.set(userIndexRef, {
-      userId: user.uid,
-      eventId: event.id,
-      eventTitle: event.title.slice(0, 100),
-      sport: event.sport,
-      customSport: event.customSport.slice(0, 40),
-      eventDate: event.date,
-      teamName: cleaned.teamName,
-      category: cleaned.category,
-      status,
-      createdAt: serverTimestamp(),
-    });
+    if (user) {
+      const userIndexRef = doc(db, 'registrationsByUser', user.uid, 'items', teamRef.id);
+      batch.set(userIndexRef, {
+        userId: user.uid,
+        eventId: event.id,
+        eventTitle: event.title.slice(0, 100),
+        sport: event.sport,
+        customSport: event.customSport.slice(0, 40),
+        eventDate: event.date,
+        teamName: cleaned.teamName,
+        category: cleaned.category,
+        status,
+        createdAt: serverTimestamp(),
+      });
+    }
 
     batch.update(eventRef, {
       registeredCount: increment(1),
@@ -421,14 +424,14 @@ export async function registerTeamAtomic(
         players: cleaned.players,
         playerCount: cleaned.playerCount,
         status,
-        registeredByUid: user.uid,
+        registeredByUid: registrantUid,
         createdAtMs: Date.now(),
       },
       contact: {
         eventId: event.id,
         teamId: teamRef.id,
         eventOwnerId: event.ownerId,
-        registeredByUid: user.uid,
+        registeredByUid: registrantUid,
         phone: cleaned.phone,
         email: cleaned.email,
         notes: cleaned.notes,

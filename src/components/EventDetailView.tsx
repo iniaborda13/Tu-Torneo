@@ -42,11 +42,10 @@ interface EventDetailViewProps {
   user: User | null;
   submittingTeam: boolean;
   onBack: () => void;
-  onSignIn: () => Promise<User | null>;
   onRegisterTeam: (
     event: SportEvent,
     draft: RegisterTeamDraft,
-    activeUser: User
+    activeUser: User | null
   ) => Promise<boolean>;
   onUpdateTeamStatus: (eventId: string, teamId: string, status: TeamStatus) => Promise<void>;
   onWithdrawTeam: (event: SportEvent, team: TeamRegistration) => Promise<void>;
@@ -117,7 +116,6 @@ export function EventDetailView({
   user,
   submittingTeam,
   onBack,
-  onSignIn,
   onRegisterTeam,
   onUpdateTeamStatus,
   onWithdrawTeam,
@@ -136,7 +134,6 @@ export function EventDetailView({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState(false);
   const [demoNotice, setDemoNotice] = useState('');
-  const [authNotice, setAuthNotice] = useState('');
   const prevEventIdRef = useRef<string>(event.id);
 
   // Only reset form when navigating to a DIFFERENT event (never when auth updates!)
@@ -146,7 +143,6 @@ export function EventDetailView({
       setDraft(buildInitialDraft(event, user));
       setErrors({});
       setDemoNotice('');
-      setAuthNotice('');
     }
   }, [event.id, event, user]);
 
@@ -206,17 +202,7 @@ export function EventDetailView({
       return;
     }
 
-    let activeUser = user;
-    if (!activeUser) {
-      setAuthNotice(
-        'Iniciá sesión con Google para confirmar la inscripción y poder gestionarla luego.'
-      );
-      activeUser = await onSignIn();
-      if (!activeUser) return;
-      setAuthNotice('');
-    }
-
-    const ok = await onRegisterTeam(event, draft, activeUser);
+    const ok = await onRegisterTeam(event, draft, user);
     if (ok) {
       try {
         window.sessionStorage.removeItem(draftStorageKey(event.id));
@@ -226,12 +212,12 @@ export function EventDetailView({
       setDraft({
         teamName: '',
         category: event.categories[0] ?? sportMeta.defaultCategories[0] ?? 'Libre',
-        captainName: activeUser.displayName || '',
+        captainName: user?.displayName || '',
         city: '',
         playersInput: '',
         playerCount: sportMeta.defaultPlayerCount,
         phone: '',
-        email: activeUser.email || '',
+        email: user?.email || '',
         notes: '',
       });
     }
@@ -547,7 +533,7 @@ export function EventDetailView({
           {!isOwner && !event.isDemo && (
             <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50 text-xs text-slate-500 flex items-center gap-2">
               <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              Los teléfonos y correos de contacto son privados: solo los ve el organizador y cada equipo.
+              Los teléfonos y correos de contacto son privados: solo los ve el organizador.
             </div>
           )}
         </section>
@@ -755,11 +741,6 @@ export function EventDetailView({
                   {demoNotice}
                 </p>
               )}
-              {authNotice && (
-                <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5 leading-relaxed">
-                  {authNotice}
-                </p>
-              )}
 
               <button
                 type="submit"
@@ -772,9 +753,7 @@ export function EventDetailView({
                     ? 'Anotar en lista de espera'
                     : event.isDemo
                       ? 'Confirmar inscripción (ejemplo)'
-                      : user
-                        ? 'Confirmar inscripción'
-                        : 'Ingresar y confirmar'}
+                      : 'Confirmar inscripción'}
               </button>
             </form>
           )}

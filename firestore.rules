@@ -208,8 +208,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
-        && isValidId(eventId)
+      allow update: if isValidId(eventId)
         && isValidSportEvent(incoming())
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
@@ -217,7 +216,8 @@ service cloud.firestore {
         && (
           // Action 1: Organizer updates event details or status (unless already cancelled)
           (
-            existing().ownerId == request.auth.uid
+            isVerifiedUser()
+            && existing().ownerId == request.auth.uid
             && existing().status != 'cancelled'
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'sport', 'customSport', 'description', 'location', 'date', 'time',
@@ -226,9 +226,10 @@ service cloud.firestore {
             ])
           )
           ||
-          // Action 2: Verified user registers a team (atomic +1 counter)
+          // Action 2: Anyone (guest or verified user) registers a team (atomic +1 counter)
           (
-            existing().status == 'open'
+            (isVerifiedUser() || !isSignedIn())
+            && existing().status == 'open'
             && incoming().registeredCount == existing().registeredCount + 1
             && incoming().registeredCount <= 200
             && incoming().diff(existing()).affectedKeys().hasOnly(['registeredCount', 'updatedAt'])
@@ -236,7 +237,8 @@ service cloud.firestore {
           ||
           // Action 3: Registrant or organizer removes a team (atomic -1 counter)
           (
-            existing().registeredCount > 0
+            isVerifiedUser()
+            && existing().registeredCount > 0
             && incoming().registeredCount == existing().registeredCount - 1
             && incoming().diff(existing()).affectedKeys().hasOnly(['registeredCount', 'updatedAt'])
           )
@@ -251,12 +253,15 @@ service cloud.firestore {
         allow get: if isValidId(eventId) && isValidId(teamId);
         allow list: if resource.data.eventId == eventId;
 
-        allow create: if isVerifiedUser()
-          && isValidId(eventId)
+        allow create: if isValidId(eventId)
           && isValidId(teamId)
           && isValidTeamRegistration(incoming())
           && incoming().eventId == eventId
-          && incoming().registeredByUid == request.auth.uid
+          && incoming().status in ['confirmed', 'waitlist']
+          && (
+            (isVerifiedUser() && incoming().registeredByUid == request.auth.uid)
+            || (!isSignedIn() && incoming().registeredByUid == 'guest')
+          )
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && exists(/databases/$(database)/documents/events/$(eventId))
@@ -313,16 +318,19 @@ service cloud.firestore {
             || resource.data.eventOwnerId == request.auth.uid
           );
 
-        allow create: if isVerifiedUser()
-          && isValidId(eventId)
+        allow create: if isValidId(eventId)
           && isValidId(teamId)
           && isValidTeamContact(incoming())
           && incoming().eventId == eventId
           && incoming().teamId == teamId
-          && incoming().registeredByUid == request.auth.uid
+          && (
+            (isVerifiedUser() && incoming().registeredByUid == request.auth.uid)
+            || (!isSignedIn() && incoming().registeredByUid == 'guest')
+          )
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && exists(/databases/$(database)/documents/events/$(eventId))
+          && get(/databases/$(database)/documents/events/$(eventId)).data.status == 'open'
           && incoming().eventOwnerId == get(/databases/$(database)/documents/events/$(eventId)).data.ownerId
           && existsAfter(/databases/$(database)/documents/events/$(eventId)/teams/$(teamId));
 

@@ -379,7 +379,7 @@ export default function App() {
   }, []);
 
   const handleRegisterTeam = useCallback(
-    async (event: SportEvent, draft: RegisterTeamDraft, activeUser: User): Promise<boolean> => {
+    async (event: SportEvent, draft: RegisterTeamDraft, activeUser: User | null): Promise<boolean> => {
       setSubmittingTeam(true);
       try {
         const { team, contact, newRegisteredCount } = await registerTeamAtomic(
@@ -531,7 +531,6 @@ export default function App() {
             user={user}
             submittingTeam={submittingTeam}
             onBack={handleNavigateExplore}
-            onSignIn={handleSignIn}
             onRegisterTeam={handleRegisterTeam}
             onUpdateTeamStatus={handleUpdateTeamStatus}
             onWithdrawTeam={handleWithdrawTeam}
